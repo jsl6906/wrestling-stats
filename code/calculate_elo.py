@@ -14,18 +14,25 @@ Outputs (Elo columns on matches, plus wrestlers and wrestler_history rows):
 - loser_elo_after, loser_elo_adjustment
 
 Notes:
-- Initial Elo for unseen wrestler: 1000
-- K-factor: 32 base; modifiers by decision type:
-  - fall/forfeit/default: K*1.25
-  - tech fall (TF)/major (MD)/SV-1/OT: K*1.10
-  - decision (Dec): K*1.00
-  - bye: ignored (no Elo change)
+- Initial Elo for an unseen wrestler: 850 (newcomers are, on average, weaker than the rated pool).
+- K-factor: 48 base; modifiers by decision type:
+  - fall: K*1.75..2.25 (quicker falls earn more)
+  - tech fall (TF)/major (MD)/SV/OT: K*1.30 plus a margin-of-victory boost
+  - decision (Dec): K*1.00 plus a margin-of-victory boost
+  - bye, forfeit, injury/medical default, no contest, DQ: no Elo change (results still count in W/L)
+- Expected-outcome multiplier: upsets swing more, heavy-favorite wins swing less.
+- Provisional period: a wrestler's K is boosted (up to 3x) over their first 10 matches so newcomers
+  converge quickly; the boost applies only to the provisional wrestler, not their opponent.
+- Season carry-over: returning wrestlers gain +125 at their first match of a new season (Sept 1 start)
+  to reflect off-season growth relative to new entrants.
 - Close-loss credit: an underdog can receive partial credit on a close loss (small point margin or SV/OT),
 	which slightly reduces the winner's gain and can yield a small Elo increase for the underdog.
 - Cooldown: Ratings converge toward baseline (1000) during periods of inactivity to prevent stale ratings.
   High ratings decay downward, low ratings recover upward. Default: 1% convergence per 90 days.
-- Match ordering: tournament.start_date asc, then event_id, then an approximate round order
-  parsed from round_detail (Quarterfinal, Semifinal, Final, Consolation, etc). We default unknowns to mid-range.
+- Match ordering: tournament.start_date asc, then event_id, then round order along each wrestler's
+  path (championship rounds -> consolation rounds -> placement matches -> final), parsed from
+  round_detail or the round label.
+- Parameters were tuned by replaying all matches and scoring pre-match win probabilities.
 
 Run:
   uv run code/calculate_elo.py                # Incremental: process only new matches
@@ -66,8 +73,12 @@ def progress(iterable, total=None, desc: str | None = None):
 COOLDOWN_ENABLED = True
 COOLDOWN_DAYS_THRESHOLD = 90  # Apply cooldown after 90+ days of inactivity
 COOLDOWN_RATE_PER_DAY = 0.01 / 90  # 1% convergence over 90 days = ~0.011% per day
-COOLDOWN_MIN_RATING = 800  # Don't decay below this rating
 COOLDOWN_BASELINE = 1000  # Converge towards this baseline rating
+
+INITIAL_RATING = 850.0
+PROVISIONAL_MATCHES = 10  # K boost tapers linearly to nothing over this many matches
+PROVISIONAL_K_BOOST = 2.0  # Extra K multiple at a wrestler's first match (K * 3.0)
+SEASON_RETURN_BONUS = 125.0  # Added at a returning wrestler's first match of a new season
 
 # Rows buffered before flushing to Postgres (remote round-trips dominate runtime)
 WRITE_BATCH_SIZE = 1000

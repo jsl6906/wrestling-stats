@@ -12,7 +12,7 @@ page only downloads what it references:
 - season_meta.parquet       per-season totals (wrestlers, matches, ranked, latest match date)
 - bands.parquet             weekly Elo percentiles of ranked wrestlers (chart context)
 - trend.parquet             weekly ranks for anyone in a season's top 25 (bump chart)
-- placements.parquet        USA Wrestling bracket placements
+- placements.parquet        USA Wrestling bracket placements (excluding single-bout 2-placer brackets)
 """
 
 from __future__ import annotations
@@ -305,17 +305,30 @@ def build(con, gov_body: str, out_dir: Path) -> list[Path]:
 		[gov_body],
 	)
 
+	# A "bracket" with at most two placers decided by one bout is just a match result
+	# (e.g. scramble/extra-match pairings or true-second bouts), not a tournament placement.
 	copy(
 		"placements.parquet",
 		"""--sql
+		WITH bracket_size AS (
+			SELECT event_id, weight_class, count(*) AS placers
+			FROM pg.placements WHERE gov_body = ? GROUP BY event_id, weight_class
+		),
+		bracket_bouts AS (
+			SELECT event_id, weight_class, count(*) AS bouts
+			FROM pg.matches WHERE gov_body = ? AND NOT coalesce(bye, FALSE) GROUP BY event_id, weight_class
+		)
 		SELECT p.name, p.team, p.event_id, t.name AS tournament, CAST(t.start_date AS VARCHAR) AS date,
 			p.weight_class, CAST(p.place AS INTEGER) AS place
 		FROM pg.placements p
 		LEFT JOIN pg.tournaments t ON t.gov_body = p.gov_body AND t.event_id = p.event_id
+		JOIN bracket_size s ON s.event_id = p.event_id AND s.weight_class IS NOT DISTINCT FROM p.weight_class
+		LEFT JOIN bracket_bouts b ON b.event_id = p.event_id AND b.weight_class = p.weight_class
 		WHERE p.gov_body = ? AND p.name IS NOT NULL AND p.place IS NOT NULL
+			AND NOT (s.placers <= 2 AND coalesce(b.bouts, 0) = 1)
 		ORDER BY p.name, t.start_date
 		""",
-		[gov_body],
+		[gov_body, gov_body, gov_body],
 	)
 	return files
 
