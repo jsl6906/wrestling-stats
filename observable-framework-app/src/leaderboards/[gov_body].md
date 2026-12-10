@@ -176,7 +176,7 @@ display(html`<div class="grid grid-cols-4">
 
 ```js
 display(html`<div class="grid grid-cols-3">
-  ${board({title: "Highest Elo", note: "Peak rating reached (bars from the 1,000 starting rating)", base: 1000, rows: individualStats, cmp: by("highest_elo"), value: "highest_elo", label: wrestlerLabel, sub: (d) => [oneTeam ? null : d.team, `now ${fmtInt(d.current_elo)}`].filter(Boolean).join(" · ")})}
+  ${board({title: "Highest Elo", note: "Peak rating reached (bars from the 850 starting rating)", base: 850, rows: individualStats, cmp: by("highest_elo"), value: "highest_elo", label: wrestlerLabel, sub: (d) => [oneTeam ? null : d.team, `now ${fmtInt(d.current_elo)}`].filter(Boolean).join(" · ")})}
   ${board({title: "Most wins", rows: individualStats, cmp: by("wins"), value: "wins", label: wrestlerLabel, sub: teamSub})}
   ${board({title: "Most matches", rows: individualStats, cmp: by("matches_played"), value: "matches_played", label: wrestlerLabel, sub: teamSub})}
   ${board({title: "Win percentage", note: `Minimum ${thresholds.individual} matches`, rows: individualStats.filter((d) => d.matches_played >= thresholds.individual), cmp: by("win_pct", "wins"), value: "win_pct", fmt: pct1, label: wrestlerLabel, sub: teamSub})}

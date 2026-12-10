@@ -33,7 +33,11 @@ def season_label_sql(date_col: str) -> str:
 
 
 def is_fall_sql(decision_col: str = "decision_type", code_col: str = "decision_type_code") -> str:
-	return f"(lower(coalesce({decision_col}, '')) LIKE '%fall%' OR upper(coalesce({code_col}, '')) IN ('FALL', 'PIN'))"
+	"""Pins only; tech falls ("Tech Fall", code TF) are points wins."""
+	return (
+		f"((lower(coalesce({decision_col}, '')) LIKE '%fall%' OR upper(coalesce({code_col}, '')) IN ('FALL', 'PIN'))"
+		f" AND lower(coalesce({decision_col}, '')) NOT LIKE '%tech%' AND upper(coalesce({code_col}, '')) NOT LIKE 'TF%')"
+	)
 
 
 def weight_num_sql(col: str = "weight_class") -> str:

@@ -66,6 +66,6 @@ display(html`<div class="grid grid-cols-2">${bodies.map((g) => html`<div class="
 <details class="method">
 <summary>How ratings work</summary>
 
-Every wrestler starts at 1,000 Elo. After each match, the winner takes points from the loser; how many depends on how surprising the result was. Beating a much higher-rated opponent earns a lot, and beating a much lower-rated one earns little. Rankings only include wrestlers with enough matches in the season, so they stay meaningful.
+Every new wrestler starts at 850 Elo. After each match, the winner takes points from the loser; how many depends on how surprising the result was. Beating a much higher-rated opponent earns a lot, and beating a much lower-rated one earns little. Rankings only include wrestlers with enough matches in the season, so they stay meaningful.
 
 </details>

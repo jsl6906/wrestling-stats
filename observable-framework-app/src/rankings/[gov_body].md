@@ -250,7 +250,7 @@ display(
 <details class="method">
 <summary>How rankings work</summary>
 
-- **Elo** starts at 1000. Each match moves both wrestlers' ratings based on the result and how surprising it was — beating a higher-rated opponent earns more. Ratings carry over between seasons and drift back toward 1000 during long layoffs.
+- **Elo** starts at 850 for new wrestlers. Each match moves both wrestlers' ratings based on the result and how surprising it was — beating a higher-rated opponent earns more. New wrestlers' ratings move faster over their first 10 matches. Forfeits, injury defaults and DQs count in records but don't change Elo. Ratings carry over between seasons, with a +125 bump at a returning wrestler's first match of the new season, and drift back toward 1000 during long layoffs.
 - **Overall rankings** order every wrestler with at least ${MIN_SEASON_MATCHES} matches in the selected season by their latest Elo. Ties share a rank.
 - **30-day movement** compares each rank with the rank as of 30 days before the season's most recent match. "new" means the wrestler wasn't yet eligible then.
 - **Weight-class rankings** use the weight a wrestler most recently competed at; a weight is shown when at least 5 wrestlers qualify.

@@ -21,7 +21,7 @@ Notes:
   - decision (Dec): K*1.00 plus a margin-of-victory boost
   - bye, forfeit, injury/medical default, no contest, DQ: no Elo change (results still count in W/L)
 - Expected-outcome multiplier: upsets swing more, heavy-favorite wins swing less.
-- Provisional period: a wrestler's K is boosted (up to 3x) over their first 10 matches so newcomers
+- Provisional period: a wrestler's K is doubled at their first match and tapers to normal over their first 10 matches so newcomers
   converge quickly; the boost applies only to the provisional wrestler, not their opponent.
 - Season carry-over: returning wrestlers gain +125 at their first match of a new season (Sept 1 start)
   to reflect off-season growth relative to new entrants.
@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 from datetime import date as _date
 from typing import Dict, Optional, Any, List, Tuple
 
@@ -77,55 +78,105 @@ COOLDOWN_BASELINE = 1000  # Converge towards this baseline rating
 
 INITIAL_RATING = 850.0
 PROVISIONAL_MATCHES = 10  # K boost tapers linearly to nothing over this many matches
-PROVISIONAL_K_BOOST = 2.0  # Extra K multiple at a wrestler's first match (K * 3.0)
+PROVISIONAL_K_BOOST = 1.0  # Extra K multiple at a wrestler's first match (K * 2.0)
 SEASON_RETURN_BONUS = 125.0  # Added at a returning wrestler's first match of a new season
 
 # Rows buffered before flushing to Postgres (remote round-trips dominate runtime)
 WRITE_BATCH_SIZE = 1000
 
 
-ROUND_ORDER = {
-	# Common labels to sort within a tournament
-	# Lower number means earlier in event
-	"pigtail": 5,
-	"prelim": 10,
-	"r1": 20,
-	"r2": 30,
-	"r3": 40,
-	"r4": 50,
-	"r5": 60,
-	"r6": 70,
-	"quarter": 80,
-	"quarterfinal": 80,
-	"quarters": 80,
-	"consolation": 85,
-	"semifinal": 90,
-	"semi": 90,
-	"semis": 90,
-	"final": 100,
-	"championship": 100,
-	"placement": 110,
-}
+_CHAMP_RD_RE = re.compile(r"champ(?:ionship)?\.?\s*round\s*(\d+)")
+_CONS_RD_RE = re.compile(r"cons(?:olation)?\.?\s*round\s*(\d+)")
+_PLAIN_RD_RE = re.compile(r"^(?:round\s*|r)(\d+)\b")
+_PLACE_RE = re.compile(r"(\d+)(?:st|nd|rd|th)\s*place")
+_WB_RE = re.compile(r"(\d+)(?:st|nd|rd|th)\s*(?:wb|wrestleback)")
+_ROUND_OF_RE = re.compile(r"round of (\d+)")
+_CONS_RE = re.compile(r"\bcons|consi|consolation")
 
 
-def round_sort_key(round_detail: Optional[str]) -> int:
-	if not round_detail:
+def round_sort_key(round_detail: Optional[str], round_label: Optional[str] = None) -> int:
+	"""Order rounds within an event along each wrestler's path.
+
+	Championship rounds -> quarters -> semis -> consolation rounds -> placement matches -> 1st/2nd place.
+	Uses round_detail when present, else the tournament round label.
+	"""
+	s = (round_detail or round_label or "").strip().lower()
+	if not s:
 		return 50
-	s = round_detail.strip().lower()
-	# direct match
-	for k, v in ROUND_ORDER.items():
-		if k in s:
-			return v
-	# explicit R#
-	import re
-	m = re.search(r"\br(\d+)\b", s)
+	m = _PLACE_RE.search(s)
 	if m:
-		try:
-			n = int(m.group(1))
-			return 10 + n * 10
-		except Exception:
-			pass
-	return 60
+		n = int(m.group(1))
+		return {1: 200, 2: 210}.get(n, 150 + min(n, 40))
+	if "placement" in s:
+		return 150
+	if "pigtail" in s or "prelim" in s:
+		return 0
+	m = _WB_RE.search(s)
+	if m:  # mixed bracket labels like "Semis & 3rd WB (16 Man)" are chronological by WB number
+		return 20 + 5 * min(int(m.group(1)), 15)
+	if "wrestleback" in s:
+		return 30
+	if _CONS_RE.search(s):
+		m = _CONS_RD_RE.search(s)
+		if m:
+			return 100 + min(int(m.group(1)), 9)
+		if "quarter" in s or "qf" in s:
+			return 120
+		if "sub-semi" in s:
+			return 125
+		if "semi" in s:
+			return 130
+		return 110
+	m = _CHAMP_RD_RE.search(s) or _PLAIN_RD_RE.search(s)
+	if m:
+		return 10 + min(int(m.group(1)), 9)
+	m = _ROUND_OF_RE.search(s)
+	if m:
+		n = int(m.group(1))
+		return 10 + max(0, 10 - n.bit_length()) if n > 0 else 50
+	if "quarter" in s:
+		return 30
+	if "semi" in s:
+		return 40
+	if "final" in s:
+		return 200
+	if "championship" in s:
+		return 20
+	return 50
+
+
+NON_CONTEST_CODES = {"FOR.", "FOR", "FF", "INJ.", "INJ", "M. FOR.", "MFF", "MFFL", "NC", "DQ", "DFF", "DDQ", "DEF"}
+
+
+def is_non_contest(decision_type: Optional[str], decision_code: Optional[str]) -> bool:
+	"""Forfeits, injury/medical defaults, no-contests and DQs say little about relative skill."""
+	dt = (decision_type or "").lower()
+	dc = (decision_code or "").upper()
+	return dc in NON_CONTEST_CODES or any(x in dt for x in ("forfeit", "injury", "no contest", "disqual", "default"))
+
+
+def is_tech_fall(decision_type: Optional[str], decision_code: Optional[str]) -> bool:
+	return "tech" in (decision_type or "").lower() or (decision_code or "").upper().startswith("TF")
+
+
+def is_fall(decision_type: Optional[str], decision_code: Optional[str]) -> bool:
+	"""True for pins only; "tech fall" contains "fall" but is a points win."""
+	if is_tech_fall(decision_type, decision_code):
+		return False
+	return "fall" in (decision_type or "").lower() or (decision_code or "").upper() in ("FALL", "PIN")
+
+
+def season_of(d: Any) -> Optional[int]:
+	"""Season start year; seasons run Sept 1 - Aug 31."""
+	if not d:
+		return None
+	if isinstance(d, str):
+		d = _date.fromisoformat(d[:10])
+	return d.year if d.month >= 9 else d.year - 1
+
+
+def provisional_k_mult(matches_played: int) -> float:
+	return 1.0 + PROVISIONAL_K_BOOST * max(0.0, 1.0 - matches_played / PROVISIONAL_MATCHES)
 
 
 def expected_score(ra: float, rb: float) -> float:
@@ -185,7 +236,7 @@ def k_components(
 			# 4% per point, capped at +50% (more aggressive)
 			mov_mult = 1.0 + min(0.50, 0.04 * margin)
 	# Falls, forfeits, defaults: treat as big wins; earlier time -> bigger boost
-	if "fall" in dt or dc in ("FALL", "PIN", "FF", "FOR", "DEF"):
+	if not is_tech_fall(dt, dc) and ("fall" in dt or dc in ("FALL", "PIN", "FF", "FOR", "DEF")):
 		# Much higher multiplier for falls - reward dominance
 		# Add a quickness component: map fall time in [0, FALL_REF_SEC] to [2.25, 1.75]
 		FALL_REF_SEC = 180  # reference period length (3 minutes) for scaling
@@ -301,10 +352,6 @@ def apply_cooldown(
 		
 		# Apply convergence toward baseline (works for both high and low ratings)
 		converged_rating = baseline_rating + (current_rating - baseline_rating) * convergence_factor
-		
-		# Respect minimum rating floor for extreme cases
-		converged_rating = max(COOLDOWN_MIN_RATING, converged_rating)
-		
 		return float(converged_rating)
 		
 	except Exception:
@@ -413,9 +460,11 @@ def fetch_matches_ordered(conn: psycopg.Connection, incremental: bool = True) ->
 			m.decision_type, m.decision_type_code, m.round_detail,
 			m.winner_points, m.loser_points, m.fall_time,
 			m.winner_team, m.loser_team,
+			tr.label AS round_label,
 			t.start_date
 		FROM matches m
 		JOIN tournaments t ON t.gov_body = m.gov_body AND t.event_id = m.event_id
+		LEFT JOIN tournament_rounds tr ON tr.gov_body = m.gov_body AND tr.event_id = m.event_id AND tr.round_id = m.round_id
 		WHERE m.gov_body = %s
 		  AND COALESCE(m.bye, FALSE) = FALSE 
 		  AND m.winner_name IS NOT NULL 
@@ -425,11 +474,11 @@ def fetch_matches_ordered(conn: psycopg.Connection, incremental: bool = True) ->
 		""",
 		[GOV_BODY],
 	).fetchall()
-	# Sort within event explicitly by round order
+	# Sort within event by round order along each wrestler's path; match_id (insertion order) breaks ties
 	def _key(r: Tuple[Any, ...]):
-		(match_id, event_id, round_id, weight_class, wname, lname, d_type, d_code, rdetail, wpts, lpts, ftime, wteam, lteam, start_date) = r
+		match_id, event_id, rdetail, rlabel, start_date = r[0], r[1], r[8], r[14], r[15]
 		sd = start_date or _date.max
-		return (sd, event_id, round_sort_key(rdetail))
+		return (sd, event_id, round_sort_key(rdetail, rlabel), match_id)
 	rows.sort(key=_key)
 	return rows
 
@@ -657,31 +706,32 @@ def run(recalculate: bool = False) -> None:
 		lmd = last_match_date.get(name)
 		# Use the tracked best_date when best_elo was achieved; initialize to last match date if missing
 		bdate = best_date_map.get(name, lmd)
-		return [GOV_BODY, name, rating.get(name, 1000.0), played.get(name, 0), last_event.get(name), lmd,
+		return [GOV_BODY, name, rating.get(name, INITIAL_RATING), played.get(name, 0), last_event.get(name), lmd,
 				last_opp.get(name), last_adj.get(name, 0.0), last_team.get(name),
-				best_elo.get(name, rating.get(name, 1000.0)), bdate,
+				best_elo.get(name, rating.get(name, INITIAL_RATING)), bdate,
 				w, wf, losses_cnt, lf, dqv, os, oc, oavg]
 
-	for (match_id, event_id, round_id, weight_class, wname, lname, d_type, d_code, rdetail, wpts, lpts, ftime, wteam, lteam, start_date) in progress(rows, total=len(rows), desc="Elo matches"):
+	for (match_id, event_id, round_id, weight_class, wname, lname, d_type, d_code, rdetail, wpts, lpts, ftime, wteam, lteam, rlabel, start_date) in progress(rows, total=len(rows), desc="Elo matches"):
 		seq += 1
 		# Do not initialize best_elo to baseline; only record post-match maxima
 		
-		# Apply cooldown for periods of inactivity
-		if COOLDOWN_ENABLED:
-			for name in [wname, lname]:
-				if name in rating and name in last_match_date:
-					cooled_rating = apply_cooldown(
-						rating[name], 
-						last_match_date[name], 
-						start_date
-					)
-					if cooled_rating != rating[name]:
-						log.debug(f"Cooldown applied to {name}: {rating[name]:.1f} -> {cooled_rating:.1f}")
-						rating[name] = cooled_rating
+		for name in [wname, lname]:
+			if name not in rating:
+				continue
+			prev_date = last_match_date.get(name)
+			# Apply cooldown for periods of inactivity
+			if COOLDOWN_ENABLED and prev_date:
+				cooled_rating = apply_cooldown(rating[name], prev_date, start_date)
+				if cooled_rating != rating[name]:
+					log.debug(f"Cooldown applied to {name}: {rating[name]:.1f} -> {cooled_rating:.1f}")
+					rating[name] = cooled_rating
+			# Returning wrestlers improve over the off-season relative to new entrants
+			if SEASON_RETURN_BONUS and prev_date and start_date and season_of(start_date) != season_of(prev_date):
+				rating[name] += SEASON_RETURN_BONUS
 		
 		# Initialize ratings if new
-		ra = rating.get(wname, 1000.0)
-		rb = rating.get(lname, 1000.0)
+		ra = rating.get(wname, INITIAL_RATING)
+		rb = rating.get(lname, INITIAL_RATING)
 		# Expected and K
 		ea = expected_score(ra, rb)
 		k, t_mult, m_mult, q_mult, margin, fsec = k_components(d_type, d_code, wpts, lpts, ftime)
@@ -700,8 +750,16 @@ def run(recalculate: bool = False) -> None:
 			k_expected_mult = 1.0 + 1.5 * (0.40 - ea)
 		# Apply expected multiplier
 		k_adj = k * k_expected_mult
-		rd_order = round_sort_key(rdetail)
-		if k_adj <= 0.0:
+		if is_non_contest(d_type, d_code):
+			# Forfeits/defaults/DQs still count in records but do not move ratings
+			k_adj = 0.0
+			k_w = k_l = 0.0
+		else:
+			# Provisional wrestlers move faster; their opponents are unaffected
+			k_w = k_adj * provisional_k_mult(played.get(wname, 0))
+			k_l = k_adj * provisional_k_mult(played.get(lname, 0))
+		rd_order = round_sort_key(rdetail, rlabel)
+		if k <= 0.0:
 			# No change (bye or ignored)
 			match_updates.append(
 				[ra, 0.0, rb, 0.0,
@@ -768,8 +826,8 @@ def run(recalculate: bool = False) -> None:
 		bonus = bonus * 0.5  # Cut close-loss bonus in half
 		s_w = 1.0 - bonus
 		s_l = 0.0 + bonus
-		delta_a = k_adj * (s_w - ea)
-		delta_b = k_adj * (s_l - (1.0 - ea))
+		delta_a = k_w * (s_w - ea)
+		delta_b = k_l * (s_l - (1.0 - ea))
 		ra2 = ra + delta_a
 		rb2 = rb + delta_b
 		# Update map
@@ -781,7 +839,7 @@ def run(recalculate: bool = False) -> None:
 		last_match_date[wname] = start_date
 		last_match_date[lname] = start_date
 		# Winner/loser summaries
-		is_fall_match = ("fall" in (d_type or "").lower()) or (d_code or "").upper() in ("FALL", "PIN")
+		is_fall_match = is_fall(d_type, d_code)
 		is_dq = ("disq" in (d_type or "").lower()) or ((d_code or "").upper() == "DQ")
 		wins[wname] = wins.get(wname, 0) + 1
 		if is_fall_match:
@@ -816,14 +874,14 @@ def run(recalculate: bool = False) -> None:
 		history_rows.append(
 			[match_id, 'W', GOV_BODY, wname, wteam, event_id, round_id, weight_class, start_date,
 				lname, lteam, rb, rb2, ra, ra2, float(delta_a), ea,
-				 k_adj, t_mult, k_expected_mult, m_mult, q_mult,
+				 k_w, t_mult, k_expected_mult, m_mult, q_mult,
 				d_type, d_code, margin if margin is not None else None, fsec if fsec is not None else None,
 				rdetail, rd_order, False, seq]
 		)
 		history_rows.append(
 			[match_id, 'L', GOV_BODY, lname, lteam, event_id, round_id, weight_class, start_date,
 				wname, wteam, ra, ra2, rb, rb2, float(delta_b), 1.0 - ea,
-				k_adj, t_mult, k_expected_mult, m_mult, q_mult,
+				k_l, t_mult, k_expected_mult, m_mult, q_mult,
 				d_type, d_code, margin if margin is not None else None, fsec if fsec is not None else None,
 				rdetail, rd_order, False, seq]
 		)

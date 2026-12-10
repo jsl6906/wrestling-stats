@@ -400,6 +400,6 @@ if (matches.length) {
 <details class="method">
 <summary>What is an Elo rating?</summary>
 
-Elo is a rating system (made famous by chess) that estimates relative skill from head-to-head results. Everyone starts at 1000. After each match the winner takes points from the loser — only a few if the favorite wins, many for an upset — so ratings self-correct over time. A 200-point edge means the higher-rated wrestler is expected to win about 76% of the time. Ratings drift back toward 1000 during long layoffs.
+Elo is a rating system (made famous by chess) that estimates relative skill from head-to-head results. New wrestlers start at 850, and their ratings move faster over their first 10 matches. After each match the winner takes points from the loser — only a few if the favorite wins, many for an upset — so ratings self-correct over time. A 200-point edge means the higher-rated wrestler is expected to win about 76% of the time. Forfeits, injury defaults and DQs don't change Elo. Returning wrestlers get +125 at their first match of a new season to reflect off-season growth, and ratings drift back toward 1000 during long layoffs.
 
 </details>
