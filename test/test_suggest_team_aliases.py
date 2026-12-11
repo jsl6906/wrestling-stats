@@ -49,6 +49,15 @@ class TeamAliasCandidateTests(unittest.TestCase):
 
 		self.assertEqual(find_candidates(team_events), [])
 
+	def test_plural_suffix_and_spacing_variants_are_candidates(self):
+		pairs = [("Wild Buffalos", "Wild Buffalo"), ("Ranger WC", "Ranger"), ("HerndonHawks", "Herndon Hawks"),
+			("Pit Bull Academy", "Pit Bull")]
+		for left, right in pairs:
+			with self.subTest(left=left):
+				candidates = find_candidates(load_team_events([(left, "e1", 1), (right, "e2", 1)]))
+				self.assertEqual(len(candidates), 1)
+				self.assertTrue(candidates[0]["exact_after_basic_normalization"])
+
 	def test_reviewed_and_rejected_pairs_do_not_return_to_the_queue(self):
 		candidates = find_candidates(load_team_events([
 			("Valley Stream North Sr High", "event-1", 1),

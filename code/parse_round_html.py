@@ -244,7 +244,8 @@ def _fix_known_issues(s: str) -> str:
 # -----------------------------
 # Configurable conversions
 # -----------------------------
-# Add name and team corrections here. Each entry is (regex_pattern, replacement), case-insensitive.
+# Add name corrections and generic team formatting cleanup here; team aliases belong in
+# data/team_alias_decisions.csv. Each entry is (regex_pattern, replacement), case-insensitive.
 # Example: fix nicknames in parentheses or common misspellings.
 NAME_CONVERSIONS_RAW: List[Tuple[str, str]] = [
     # Specific case handling for inconsistent wrestler name entries
@@ -298,20 +299,7 @@ NAME_CONVERSIONS_RAW: List[Tuple[str, str]] = [
 ]
 
 TEAM_CONVERSIONS_RAW: List[Tuple[str, str]] = [
-    # Specific case handling for inconsistent team entries
-    (r"\bHerndon\s*Hawks\b|\bHerndonHawks\b", "Herndon Hawks"),
-    (r"\bRangers\b", "Ranger Wrestling Club"),
-    (r"\bPit\s*Bull\b|\bPitBull\b", "Pit Bull"),
-    (r"\bWild\s*Buffalos\b|\bWildBuffalos\b", "Wild Buffalos"),
-    (r"\bAnnandale\s+Mat\s+Rats\b", "Annandale"),
-    (r"\bFort\s*Belvoir\b|\bFortBelvoir\b", "Fort Belvoir"),
-    (r"\bMount\s+Vernon(?:\s+Youth\s+Wrestling)?\b|\bMount\s*Vernon\b|\bMountVernon\b", "Mt Vernon"),
-    (r"\bPrince\s+William(?:\s+(?:County\s+)?Wrestling\s+Club)?\b|\bPrinceWilliam\b", "Prince William County"),
-    (r"\bSouth\s+County(?:\s+Athletic\s+Association)?\b|\bSouthCounty\b", "South County"),
-    (r"\bVienna\s+Youth\s+Inc\b", "Vienna"),
-    (r".*(APW/PUL|Altmar-Parish-Williamstown).*", "Altmar-Parish-Williamstown (Pulaski)"),
-    
-    # General cleanup rules (apply after specific transformations)
+    # Formatting cleanup only. Team identity merges live in data/team_alias_decisions.csv.
     # Remove all periods from team names (e.g., "Franklin D. Roosevelt" -> "Franklin D Roosevelt")
     (r"\.", ""),
     (r"\s+Wrestling\s+Academy\b", ""),

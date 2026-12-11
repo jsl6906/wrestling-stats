@@ -56,6 +56,9 @@ generated candidate reports. They are scoped by `gov_body` and versioned in Git:
   another alias. Canonical names must not have leading/trailing whitespace.
 - The initial decisions approve all four reports, including A/B and color/style squad labels,
   except Valley Stream North and Valley Stream South, which remain separate schools.
+- Team-specific renames that used to be hard-coded regexes in `parse_round_html.py` (Herndon Hawks,
+  Pit Bull, Mt Vernon, Prince William County, etc.) are now exact rows here, scoped per governing body.
+  `TEAM_CONVERSIONS_RAW` only holds generic formatting cleanup (periods, "High School", "-A" suffixes).
 
 TrackWrestling parsing and USA Wrestling bouts/placements automatically use these decisions.
 Unreviewed labels retain the existing cleanup behavior. Editing decisions does not rewrite
@@ -67,7 +70,9 @@ uv run code/apply_team_aliases.py
 uv run code/apply_team_aliases.py --apply --backup team_alias_backup.jsonl
 ```
 
-New candidate reports omit already approved mappings and rejected pairs.
+New candidate reports omit already approved mappings and rejected pairs. Candidate matching ignores
+plural "s", spacing, and organization words such as WC, Club, Academy, Youth, and Team, so review
+pairs like "Albany" / "Albany Academy" carefully and record a `reject` when they differ.
 
 The first apply command only previews counts. `--apply` updates team display fields on matches,
 wrestler history, wrestler summaries, and placements in one transaction, writing each changed

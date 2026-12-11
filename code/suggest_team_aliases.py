@@ -23,6 +23,20 @@ except ImportError:
 
 MIN_SIMILARITY = 0.88
 MIN_TOKEN_OVERLAP = 0.8
+# Organization-type words that rarely distinguish one club from another.
+FILLER_TOKENS = frozenset({
+	"academy", "association", "athletic", "athletics", "club", "inc", "team", "wc", "wrestling", "youth",
+})
+
+
+def comparison_key(name: str) -> str:
+	"""Looser key for candidate discovery: drops filler words and simple plurals."""
+	tokens = normalize_team_name(name).split()
+	core = [token for token in tokens if token not in FILLER_TOKENS] or tokens
+	return " ".join(
+		token[:-1] if len(token) > 3 and token.endswith("s") and not token.endswith("ss") else token
+		for token in core
+	)
 
 
 class TeamAliasCandidate(TypedDict):
@@ -40,7 +54,7 @@ def find_candidates(
 ) -> list[TeamAliasCandidate]:
 	"""Find close team-name pairs and include event overlap as review evidence."""
 	names = sorted(name for name in team_events if normalize_team_name(name))
-	normalized = {name: normalize_team_name(name) for name in names}
+	normalized = {name: comparison_key(name) for name in names}
 	candidates: list[TeamAliasCandidate] = []
 
 	for index, left in enumerate(names):
@@ -51,7 +65,7 @@ def find_candidates(
 			similarity = SequenceMatcher(
 				None, normalized[left], normalized[right], autojunk=False
 			).ratio()
-			exact_normalized = normalized[left] == normalized[right]
+			exact_normalized = normalized[left].replace(" ", "") == normalized[right].replace(" ", "")
 			if not exact_normalized and (
 				similarity < MIN_SIMILARITY or token_overlap < MIN_TOKEN_OVERLAP
 			):

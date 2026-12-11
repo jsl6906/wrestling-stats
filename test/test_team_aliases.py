@@ -34,7 +34,7 @@ class TeamAliasTests(unittest.TestCase):
         with patch.object(parse_round_html, "GOV_BODY", "va_usa"):
             self.assertEqual(
                 parse_placement_name("Alex Doe (NORTH CAROLINA WRESTLING FACTORY - RED)"),
-                ("Alex Doe", "NORTH CAROLINA WRESTLING FACTORY"),
+                ("Alex Doe", "North Carolina Factory"),
             )
 
     def test_invalid_decisions_fail_instead_of_silently_merging(self):
