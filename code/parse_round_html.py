@@ -29,9 +29,11 @@ from tqdm import tqdm
 try:
     from .config import GOV_BODY
     from .db import get_pg_connection, ensure_schema as _ensure_schema
+    from .team_aliases import resolve_team_alias
 except ImportError:
     from config import GOV_BODY
     from db import get_pg_connection, ensure_schema as _ensure_schema
+    from team_aliases import resolve_team_alias
 
 
 def ensure_schema(conn: psycopg.Connection) -> None:
@@ -558,7 +560,12 @@ def _normalize_person_name(name: Optional[str]) -> Optional[str]:
 
 
 def _normalize_team_name(team: Optional[str]) -> Optional[str]:
-    return _apply_conversions(team, TEAM_CONVERSIONS)
+    approved = resolve_team_alias(team, GOV_BODY)
+    if approved is not None:
+        return approved
+    cleaned = _apply_conversions(team, TEAM_CONVERSIONS)
+    approved = resolve_team_alias(cleaned, GOV_BODY)
+    return approved if approved is not None else cleaned
 
 
 def _apply_name_team_conversions(out: Dict[str, Any]) -> Dict[str, Any]:

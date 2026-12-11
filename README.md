@@ -43,6 +43,39 @@ also imports that body's events from the USA Wrestling results site (USA Bracket
 - Explore data: `npm run db-ui` (DuckDB web UI with the Postgres schema attached as `pg`)
 - Site: `npm run dev` / `npm run build` (Observable Framework; loaders query Postgres through DuckDB)
 
+## Reviewed team aliases
+
+Team decisions live in [`data/team_alias_decisions.csv`](./data/team_alias_decisions.csv), not in the
+generated candidate reports. They are scoped by `gov_body` and versioned in Git:
+
+- `approve` maps `observed_team` to `canonical_team`. Formatting-only variants (case, accents,
+  punctuation, whitespace) also resolve to that approved name; there is no runtime fuzzy matching.
+- `reject` records two labels that must stay separate. Approved mappings that would combine a
+  rejected pair fail validation.
+- Keep mappings flat: every approved label points directly to its final canonical name, not to
+  another alias. Canonical names must not have leading/trailing whitespace.
+- The initial decisions approve all four reports, including A/B and color/style squad labels,
+  except Valley Stream North and Valley Stream South, which remain separate schools.
+
+TrackWrestling parsing and USA Wrestling bouts/placements automatically use these decisions.
+Unreviewed labels retain the existing cleanup behavior. Editing decisions does not rewrite
+historical rows automatically. Set the governing-body environment variables, then run:
+
+```sh
+uv run code/suggest_team_aliases.py --output team_candidates.csv
+uv run code/apply_team_aliases.py
+uv run code/apply_team_aliases.py --apply --backup team_alias_backup.jsonl
+```
+
+New candidate reports omit already approved mappings and rejected pairs.
+
+The first apply command only previews counts. `--apply` updates team display fields on matches,
+wrestler history, wrestler summaries, and placements in one transaction, writing each changed
+field's original value and row key to a **new** backup file before committing. Keep backups outside
+the repository. Raw match/placement text is preserved. Wrestler names, identities, records, and
+Elo values are not changed; no Elo recalculation is needed. Rebuild/deploy the site to refresh its
+precomputed team statistics.
+
 ## CI/CD
 
 `.github/workflows/deploy.yml` authenticates to Azure with GitHub OIDC (app registration `wrestling-stats-github`),
