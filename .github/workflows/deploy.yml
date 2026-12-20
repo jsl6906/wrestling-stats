@@ -3,8 +3,8 @@ name: Deploy
 on:
   # Run this workflow whenever a new commit is pushed to main.
   push: {branches: [main]}
-  # Run this workflow once per week on Monday, at 10:15 UTC
-  schedule: [{cron: "15 10 * * 1"}]
+  # Run this workflow daily at 10:15 UTC
+  schedule: [{cron: "15 10 * * *"}]
   # Run this workflow when triggered manually in GitHub’s UI.
   workflow_dispatch: {}
 
@@ -102,7 +102,7 @@ jobs:
             if [ -n "$usaw_pattern" ]; then
               uv run code/scrape_usaw_results.py --name-pattern "$usaw_pattern" \
                 --since "$(jq -r '.usaw_results.since' <<<"$gb")" --lookback-weeks 8 \
-                --supersede-incomplete --replaced-flag-file "$replaced_flag"
+                --replace --supersede-incomplete --replaced-flag-file "$replaced_flag"
             fi
             if [ -s "$replaced_flag" ]; then
               echo "USA Wrestling import replaced existing matches; recalculating Elo from scratch"

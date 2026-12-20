@@ -83,8 +83,9 @@ precomputed team statistics.
 
 ## CI/CD
 
-`.github/workflows/deploy.yml` authenticates to Azure with GitHub OIDC (app registration `wrestling-stats-github`),
-opens a temporary firewall rule for the runner, runs scrape → parse → USA Wrestling import (when configured; currently NVWF `^NVWF` and VA_USA `VAWA`/`VA USA` events, last 8 weeks, with `--supersede-incomplete`) → Elo for every governing body, builds the site, and deploys to GitHub Pages. Elo is fully recalculated for a body when the import replaced existing matches.
+`.github/workflows/deploy.yml` runs daily at 10:15 UTC (and on pushes to `main` or manual dispatch), authenticates to Azure with GitHub OIDC (app registration `wrestling-stats-github`),
+opens a temporary firewall rule for the runner, runs scrape → parse → USA Wrestling import (currently NVWF `^NVWF` and VA_USA `VAWA`/`VA USA` events, last 8 weeks, with `--replace` and `--supersede-incomplete`) → Elo for every governing body,
+builds the site, and deploys to GitHub Pages. Existing USA Wrestling events are re-imported to include results posted after first load; Elo is fully recalculated when existing matches are replaced.
 
 Repository secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
 Repository variables: `PGHOST`, `PGDATABASE`, `PGUSER`, `AZURE_PG_RESOURCE_GROUP`, `AZURE_PG_SERVER_NAME`.
