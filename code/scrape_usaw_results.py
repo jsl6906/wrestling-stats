@@ -75,8 +75,8 @@ log = logging.getLogger(__name__)
 # Team names may contain one level of nested parentheses, e.g. "Club (VA)".
 _TEAM = r"[^()]*(?:\([^()]*\)[^()]*)*"
 _CODE = (
-    r"Fall|F|Pin|Dec|Maj|MD|TF|SV-\d+|TB-\d+|\d+-OT|UTB|OT|FF|MFFL|MFF|For\.?|Forf\.?|"
-    r"Inj\.?|Def\.?|DQ|DFF|DDQ|NC"
+    r"Fall|F|Pin|Dec|Maj|MD|TF|SV(?:-\d+)?|TB(?:-\d+)?|\d+-OT|UTB|OT|FF|MFFL|MFF|For\.?|Forf\.?|"
+    r"Inj\.?|ID|Def\.?|DQ|DFF|DDQ|NC"
 )
 _RESULT_RE = re.compile(
     rf"^(?P<win>.+?)\s+\((?P<wteam>{_TEAM})\)\s+"
@@ -101,6 +101,11 @@ _PAREN_RESULT_RE = re.compile(
     rf"\s+(?P<lose>.+?)\s+\((?P<lteam>{_TEAM})\)$",
     re.I,
 )
+# Forfeits with no opponent listed: "Winner (Club) FF ()".
+_NO_OPPONENT_RE = re.compile(
+    rf"^(?P<win>.+?)\s+\((?P<wteam>{_TEAM})\)\s+(?P<code>FF|MFFL|MFF|For\.?|Forf\.?)(?:\s*\(\s*\))?$",
+    re.I,
+)
 # Parenthesized codes TrackWrestling stores verbatim rather than normalized.
 _VERBATIM_CODES = {"FOR.": ("forfeit", "For."), "M. FOR.": ("medical forfeit", "M. For."), "M.FOR.": ("medical forfeit", "M. For.")}
 
@@ -113,6 +118,8 @@ _CODE_MAP = {
     "MAJ": ("major decision", "Maj"),
     "MD": ("major decision", "Maj"),
     "TF": ("tech fall", "TF"),
+    "SV": ("sudden victory", "SV"),
+    "TB": ("tie breaker", "TB"),
     "UTB": ("the ultimate tie breaker", "UTB"),
     "OT": ("overtime", "OT"),
     "FF": ("forfeit", "FF"),
@@ -121,6 +128,7 @@ _CODE_MAP = {
     "MFF": ("medical forfeit", "MFF"),
     "MFFL": ("medical forfeit", "MFFL"),
     "INJ": ("injury default", "Inj."),
+    "ID": ("injury default", "Inj."),
     "DEF": ("default", "Def."),
     "DQ": ("disqualification", "DQ"),
     "DFF": ("double forfeit", "DFF"),
@@ -149,6 +157,17 @@ def parse_usaw_result(text: str) -> Dict[str, Any]:
         "bye": False,
     }
     text = _normalize_text(text or "")
+    m = _NO_OPPONENT_RE.match(text)
+    if m:
+        # Mirrors parse_round_html.py: the winner keeps the forfeit win; there is no loser.
+        decision_type, code = _CODE_MAP[m.group("code").upper().rstrip(".")]
+        out.update(
+            winner_name=m.group("win").strip(),
+            winner_team=m.group("wteam").strip(),
+            decision_type=decision_type,
+            decision_type_code=code,
+        )
+        return _apply_name_team_conversions(out)
     m = _RESULT_RE.match(text) or _PAREN_RESULT_RE.match(text)
     if not m:
         return out
@@ -224,13 +243,21 @@ class UsawClient:
         return BeautifulSoup(resp.text, "html.parser")
 
     def iter_index(self) -> Iterator[UsawEvent]:
-        """Yield events from the results index, newest first."""
+        """Yield each event from the results index once, newest first.
+
+        The index orders only by date, so same-date events can shift between pages
+        across requests and appear on more than one page.
+        """
+        seen: set[int] = set()
         for page in range(1, MAX_INDEX_PAGES + 1):
             soup = self._get(BASE_URL, page)
             events = list(_parse_index(soup))
             if not events:
                 return
-            yield from events
+            for ev in events:
+                if ev.usaw_id not in seen:
+                    seen.add(ev.usaw_id)
+                    yield ev
 
     def fetch_event(self, usaw_id: int) -> tuple[Optional[str], List[List[str]]]:
         """Return (title, rows) for every results page of an event (Age Group, Weight, Round, Result)."""

@@ -51,6 +51,27 @@ CASES = [
         {"decision_type": "overtime", "decision_type_code": "2-OT", "winner_points": 3, "loser_points": 3},
     ),
     (
+        "Sudden victory without period number",
+        "Alex Smith (Bandits) SV 7-4 Ben Jones (Legacy Dragons)",
+        {"decision_type": "sudden victory", "decision_type_code": "SV", "winner_points": 7, "loser_points": 4},
+    ),
+    (
+        "Tie breaker without period number",
+        "Alex Smith (Bandits) TB 6-4 Ben Jones (Legacy Dragons)",
+        {"decision_type": "tie breaker", "decision_type_code": "TB", "winner_points": 6, "loser_points": 4},
+    ),
+    (
+        "ID is an injury default with time",
+        "Alex Smith (Bandits) ID 2:42 Ben Jones (Legacy Dragons)",
+        {"decision_type": "injury default", "decision_type_code": "Inj.", "fall_time": "2:42"},
+    ),
+    (
+        "Forfeit with no opponent keeps the winner",
+        "Alex Smith (Lions Wrestling Club) FF   ()",
+        {"winner_name": "Alex Smith", "winner_team": "Lions", "loser_name": None, "loser_team": None,
+         "decision_type": "forfeit", "decision_type_code": "FF", "bye": False},
+    ),
+    (
         "Injury default keeps time",
         "Alex Smith (Bandits) Inj. 1:40 Ben Jones (Legacy Dragons)",
         {"decision_type": "injury default", "decision_type_code": "Inj.", "fall_time": "1:40"},
@@ -114,6 +135,25 @@ CASES = [
         {"decision_type": "injury default", "decision_type_code": "Inj.", "fall_time": None},
     ),
 ]
+
+
+class IndexTests(unittest.TestCase):
+    def test_event_repeated_across_pages_is_yielded_once(self):
+        def row(usaw_id, day):
+            return (f'<tr><td><a href="/usaw_results/{usaw_id}/results">E{usaw_id}</a></td>'
+                    f"<td>12/{day:02d}/2026</td></tr>")
+
+        pages = {
+            1: "<table>" + row(1, 20) + row(2, 20) + "</table>",
+            2: "<table>" + row(2, 20) + row(3, 19) + "</table>",
+            3: "<table></table>",
+        }
+        client = usaw.UsawClient(delay=0)
+        try:
+            with patch.object(client, "_get", side_effect=lambda url, page: usaw.BeautifulSoup(pages[page], "html.parser")):
+                self.assertEqual([e.usaw_id for e in client.iter_index()], [1, 2, 3])
+        finally:
+            client.close()
 
 
 class PlacementBackfillTests(unittest.TestCase):
@@ -265,9 +305,10 @@ def main() -> int:
         print("PASS placements saved under existing TrackWrestling event")
 
     print(f"\n{len(CASES) + 4 - failures}/{len(CASES) + 4} passed")
-    result = unittest.TextTestRunner().run(
-        unittest.defaultTestLoader.loadTestsFromTestCase(PlacementBackfillTests)
-    )
+    suite = unittest.TestSuite()
+    for case in (IndexTests, PlacementBackfillTests):
+        suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
+    result = unittest.TextTestRunner().run(suite)
     return 1 if failures or not result.wasSuccessful() else 0
 
 
