@@ -12,7 +12,8 @@ const sections = [
   {name: "Rankings", dir: "rankings"},
   {name: "Wrestler Profiles", dir: "individual_stats"},
   {name: "Leaderboards", dir: "leaderboards"},
-  {name: "Head-to-Head", dir: "compare"}
+  {name: "Head-to-Head", dir: "compare"},
+  {name: "Insights", dir: "insights"}
 ];
 
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);

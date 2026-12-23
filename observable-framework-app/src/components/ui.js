@@ -1,5 +1,5 @@
 import {html} from "npm:htl";
-import {fmtInt, formatName, wrestlerHref} from "./format.js";
+import {fmtInt, formatName, pageHref, wrestlerHref} from "./format.js";
 
 export function kpi(label, value, sub = "", {tone = ""} = {}) {
   return html`<div class="card kpi ${tone}">
@@ -33,6 +33,16 @@ export function medal(place) {
 export function nameLink(govBody, name, {display} = {}) {
   if (!name) return "–";
   return html`<a class="wrestler-link" href=${wrestlerHref(govBody, name)}>${display ?? formatName(name)}</a>`;
+}
+
+export function h2hLink(govBody, a, b, {label = "H2H"} = {}) {
+  if (!a || !b || a === b) return "";
+  return html`<a class="h2h-link" title="Head-to-head vs ${formatName(b)}" aria-label="Head-to-head vs ${formatName(b)}" href=${pageHref("compare", govBody, {a, b})}>${label}</a>`;
+}
+
+export function opponentCell(govBody, current, opp) {
+  if (!opp) return "–";
+  return html`<span class="opp-cell">${nameLink(govBody, opp)}${h2hLink(govBody, current, opp)}</span>`;
 }
 
 export function resultPill(win) {

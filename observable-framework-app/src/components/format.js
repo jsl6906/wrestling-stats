@@ -69,6 +69,8 @@ export const fmtDate = (v, opts) => {
   const d = parseDay(v);
   return d ? d.toLocaleDateString("en-US", opts && typeof opts === "object" ? opts : DATE_OPTS) : "–";
 };
+const SHORT_DATE_OPTS = {month: "numeric", day: "numeric", year: "2-digit"};
+export const fmtShortDate = (v) => fmtDate(v, SHORT_DATE_OPTS);
 
 export const fmtInt = (v) => (Number.isFinite(toNum(v)) ? Math.round(toNum(v)).toLocaleString("en-US") : "–");
 export function fmtPct(v, digits, data) {

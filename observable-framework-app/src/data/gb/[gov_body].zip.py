@@ -13,6 +13,10 @@ page only downloads what it references:
 - bands.parquet             weekly Elo percentiles of ranked wrestlers (chart context)
 - trend.parquet             weekly ranks for anyone in a season's top 25 (bump chart)
 - placements.parquet        USA Wrestling bracket placements (excluding single-bout 2-placer brackets)
+- sos.parquet               per-season strength of schedule & avg Elo gap (>=5 matches w/ opp Elo)
+- double_brackets.parquet   same-day adjacent age-group entries (double-bracketing)
+- mismatches.parquet        high-Elo (>=1200) matches in Novice/Bronze/JV/Rookie/Beginner tiers
+- collisions.parquet        same-day multi-team, >=15 lb jump, or non-adjacent age anomalies
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "code"))
 import pandas as pd  # noqa: E402
 
 from db import duckdb_attach_postgres  # noqa: E402
+from insights_queries import build_insights_tables  # noqa: E402
 from site_queries import (  # noqa: E402
 	MIN_SEASON_MATCHES,
 	SHARD_COUNT,
@@ -178,7 +183,9 @@ def build(con, gov_body: str, out_dir: Path) -> list[Path]:
 				arg_max(post_elo, ord) AS end_elo,
 				max(d) AS last_d,
 				arg_max(team, ord) FILTER (WHERE team IS NOT NULL) AS team,
-				arg_max(w_key, ord) FILTER (WHERE w_key IS NOT NULL) AS w_key
+				arg_max(w_key, ord) FILTER (WHERE w_key IS NOT NULL) AS w_key,
+				round(avg(opponent_pre_elo), 1) AS opp_avg_elo,
+				round(avg(pre_elo - opponent_pre_elo) FILTER (WHERE opponent_pre_elo IS NOT NULL), 1) AS avg_gap
 			FROM m GROUP BY season, name
 		),
 		cut AS (SELECT season, CAST(max(d) - INTERVAL 30 DAY AS DATE) AS cutoff FROM m GROUP BY season),
@@ -195,7 +202,8 @@ def build(con, gov_body: str, out_dir: Path) -> list[Path]:
 		)
 		SELECT s2.season, s2.name, s2.team, s2.w_key, s2.matches, s2.wins, s2.losses,
 			round(s2.end_elo, 1) AS end_elo, round(e30.elo_30, 1) AS elo_30,
-			CAST(coalesce(m30.m30, 0) AS INTEGER) AS m30, s2.last_d
+			CAST(coalesce(m30.m30, 0) AS INTEGER) AS m30, s2.last_d,
+			s2.opp_avg_elo, s2.avg_gap
 		FROM s2
 		LEFT JOIN e30 ON e30.season = s2.season AND e30.name = s2.name
 		LEFT JOIN m30 ON m30.season = s2.season AND m30.name = s2.name
@@ -219,6 +227,7 @@ def build(con, gov_body: str, out_dir: Path) -> list[Path]:
 			CAST(r30.rank30 - r.rank AS INTEGER) AS move,
 			r.name, r.team, r.w_key, r.matches, r.wins, r.losses, r.end_elo,
 			round(r.end_elo - r.elo_30, 1) AS elo_change30, r.m30,
+			r.opp_avg_elo, r.avg_gap,
 			CAST(CASE WHEN r.w_key IS NOT NULL THEN rank() OVER (PARTITION BY r.season, r.w_key ORDER BY r.end_elo DESC) END AS INTEGER) AS w_rank,
 			CAST(CASE WHEN r.w_key IS NOT NULL THEN count(*) OVER (PARTITION BY r.season, r.w_key) END AS INTEGER) AS w_n,
 			CAST(CASE WHEN r.team IS NOT NULL THEN row_number() OVER (PARTITION BY r.season, r.team ORDER BY r.end_elo DESC, r.name) END AS INTEGER) AS t_slot
@@ -286,6 +295,8 @@ def build(con, gov_body: str, out_dir: Path) -> list[Path]:
 		""",
 	)
 
+	files.extend(build_insights_tables(con, out_dir))
+
 	copy(
 		"wrestlers.parquet",
 		"""--sql
@@ -296,9 +307,13 @@ def build(con, gov_body: str, out_dir: Path) -> list[Path]:
 			round(w.current_elo, 1) AS elo, round(w.best_elo, 1) AS best_elo, CAST(w.best_date AS VARCHAR) AS best_date,
 			CAST(w.matches_played AS INTEGER) AS matches, CAST(w.wins AS INTEGER) AS wins, CAST(w.losses AS INTEGER) AS losses,
 			CAST(w.wins_fall AS INTEGER) AS wins_fall, CAST(w.losses_fall AS INTEGER) AS losses_fall,
-			round(w.opponent_avg_elo, 1) AS opp_avg_elo, CAST(w.last_start_date AS VARCHAR) AS last_date
+			round(w.opponent_avg_elo, 1) AS opp_avg_elo, CAST(w.last_start_date AS VARCHAR) AS last_date,
+			wi.avg_gap, wi.sos_pct,
+			CAST(coalesce(wi.dbl_days, 0) AS INTEGER) AS dbl_days,
+			CAST(coalesce(wi.collision_days, 0) AS INTEGER) AS collision_days
 		FROM pg.wrestlers w
 		LEFT JOIN last_w l ON l.name = w.name
+		LEFT JOIN wrestler_insights wi ON wi.name = w.name
 		WHERE w.gov_body = ? AND coalesce(w.matches_played, 0) > 0
 		ORDER BY w.name
 		""",

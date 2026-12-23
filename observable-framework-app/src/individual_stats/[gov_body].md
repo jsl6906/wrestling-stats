@@ -3,8 +3,8 @@ toc: false
 ---
 
 ```js
-import {fmtDate, fmtFallTime, fmtInt, fmtPct, fmtSigned, formatName, getUrlParam, isWin, pageHref, parseDay, plain, record, resultLabel, setUrlParams, shardOf, shortSeason, toNum, winPct} from "../components/format.js";
-import {badge, emptyState, kpi, medal, nameLink, resultPill, wrestlerSearch} from "../components/ui.js";
+import {fmtDate, fmtFallTime, fmtInt, fmtPct, fmtShortDate, fmtSigned, formatName, getUrlParam, isWin, pageHref, parseDay, plain, record, resultLabel, setUrlParams, shardOf, shortSeason, toNum, winPct} from "../components/format.js";
+import {badge, emptyState, kpi, medal, nameLink, opponentCell, resultPill, wrestlerSearch} from "../components/ui.js";
 import {seasonAxis} from "../components/charts.js";
 ```
 
@@ -117,7 +117,9 @@ const heroBadges = w
   ? [
       latestRank ? badge(`#${fmtInt(latestRank.rank)} of ${fmtInt(latestRank.n)} · ${shortSeason(latestRank.season)}`, "gold") : null,
       latestRank?.w_rank ? badge(`#${latestRank.w_rank} of ${latestRank.w_n} at ${latestRank.w_key}`) : null,
-      titles ? badge(`🏆 ${titles}× champion`) : null
+      titles ? badge(`🏆 ${titles}× champion`) : null,
+      w.dbl_days > 0 ? html`<a class="badge" href=${pageHref("insights", gb)}>Double-bracketed (${w.dbl_days}×)</a>` : null,
+      w.collision_days > 0 ? html`<a class="badge warn" href=${pageHref("insights", gb)}>⚠ Possible merged profile</a>` : null
     ].filter(Boolean)
   : [];
 ```
@@ -155,6 +157,7 @@ const fallLosses = matches.filter((d) => !d.win && d.is_fall).length;
 const peak = matches.reduce((m, d) => (d.post > (m?.post ?? -Infinity) ? d : m), null);
 const current = matches.at(-1);
 const oppAvg = d3.mean(matches, (d) => d.opp_elo);
+const avgGap = d3.mean(matches.filter((d) => Number.isFinite(d.opp_elo)), (d) => d.pre - d.opp_elo);
 const bigWin = matches.filter((d) => d.win && d.opp_elo).sort((a, b) => b.opp_elo - a.opp_elo)[0];
 ```
 
@@ -162,8 +165,8 @@ const bigWin = matches.filter((d) => d.win && d.opp_elo).sort((a, b) => b.opp_el
 if (matches.length) display(html`<div class="grid grid-cols-4">
   ${kpi("Current Elo", fmtInt(current.post), `peak ${fmtInt(peak.post)} · ${fmtDate(peak.date)}`, {tone: "accent"})}
   ${kpi("Career record", record(wins, losses), `${fmtPct(winPct(wins, losses), 1)} wins · ${matches.length} matches`, {tone: "navy"})}
-  ${kpi("Falls", `${fallWins}–${fallLosses}`, `${fmtPct(wins ? (100 * fallWins) / wins : null)} of wins by fall · avg. opp. ${fmtInt(oppAvg)}`, {tone: "navy"})}
-  ${kpi("Best win", bigWin ? nameLink(gb, bigWin.opp) : "–", bigWin ? `${fmtInt(bigWin.opp_elo)} Elo · ${fmtDate(bigWin.date)}` : "", {tone: "accent"})}
+  ${kpi("Falls", `${fallWins}–${fallLosses}`, `${fmtPct(wins ? (100 * fallWins) / wins : null)} of wins by fall · avg. opp. ${fmtInt(oppAvg)}${w?.sos_pct != null ? ` (SOS P${Math.round(w.sos_pct)})` : ""}${Number.isFinite(avgGap) ? ` · ${fmtSigned(avgGap)} gap` : ""}`, {tone: "navy"})}
+  ${kpi("Best win", bigWin ? opponentCell(gb, selected, bigWin.opp) : "–", bigWin ? `${fmtInt(bigWin.opp_elo)} Elo · ${fmtDate(bigWin.date)}` : "", {tone: "accent"})}
 </div>`);
 if (placements.length) display(html`<div class="card">
   <h2>Tournament placements</h2>
@@ -185,6 +188,11 @@ const wrestlerSeasons = new Set(matches.map((d) => d.season));
 const bands = bandsAll.filter((d) => wrestlerSeasons.has(d.season)).map((d) => ({...d, day: parseDay(d.wk)}));
 const axis = seasonAxis([...matches, ...bands]);
 const xpos = axis.x;
+const ownPoints = matches.map((d) => ({...d, y: d.post, isOpp: false}));
+const oppPoints = showOpp
+  ? matches.filter((d) => Number.isFinite(d.opp_elo) && d.opp_elo > 0).map((d) => ({...d, y: d.opp_elo, isOpp: true}))
+  : [];
+const tipPoints = [...ownPoints, ...oppPoints];
 display(
   matches.length
     ? resize((width) => Plot.plot({
@@ -198,13 +206,16 @@ display(
           Plot.areaY(bands, {x: xpos, y1: "p10", y2: "p90", z: "season", fill: "var(--theme-foreground-faint)", fillOpacity: 0.18, curve: "step-after"}),
           Plot.areaY(bands, {x: xpos, y1: "p25", y2: "p75", z: "season", fill: "var(--theme-foreground-faint)", fillOpacity: 0.25, curve: "step-after"}),
           Plot.lineY(bands, {x: xpos, y: "p50", z: "season", stroke: "var(--theme-foreground-muted)", strokeDasharray: "3,3", strokeWidth: 1, curve: "step-after"}),
-          showOpp ? Plot.dot(matches, {x: xpos, y: "opp_elo", r: 2.5, fill: "var(--theme-foreground-muted)", fillOpacity: 0.5}) : null,
+          showOpp ? Plot.dot(oppPoints, {x: xpos, y: "opp_elo", r: 3, fill: "var(--theme-foreground-muted)", fillOpacity: 0.65, stroke: "var(--theme-background)", strokeWidth: 0.5}) : null,
           Plot.lineY(matches, {x: xpos, y: "post", z: "season", stroke: "var(--accent-line)", strokeWidth: 2}),
           Plot.dot(matches, {x: xpos, y: "post", fill: "win", r: 3.5, stroke: "var(--theme-background)", strokeWidth: 0.75}),
-          Plot.tip(matches, Plot.pointer({
+          Plot.tip(tipPoints, Plot.pointer({
             x: xpos,
-            y: "post",
-            title: (d) => `${fmtDate(d.date)} · ${d.tournament ?? ""}\n${d.win ? "W" : "L"} vs ${formatName(d.opp)}${d.opp_elo ? ` (${fmtInt(d.opp_elo)})` : ""} · ${resultLabel(d)}\nElo ${fmtInt(d.pre)} → ${fmtInt(d.post)} (${fmtSigned(d.change)})`
+            y: "y",
+            title: (d) =>
+              d.isOpp
+                ? `Opponent: ${formatName(d.opp)}${d.opp_team ? ` (${d.opp_team})` : ""}\nOpp. Elo: ${fmtInt(d.opp_elo)}\n${fmtDate(d.date)}${d.tournament ? ` · ${d.tournament}` : ""}\n${d.win ? "W" : "L"} · ${resultLabel(d)}`
+                : `${fmtDate(d.date)}${d.tournament ? ` · ${d.tournament}` : ""}\n${d.win ? "W" : "L"} vs ${formatName(d.opp)}${d.opp_elo ? ` (${fmtInt(d.opp_elo)})` : ""} · ${resultLabel(d)}\nElo ${fmtInt(d.pre)} → ${fmtInt(d.post)} (${fmtSigned(d.change)})`
           }))
         ]
       }))
@@ -216,25 +227,21 @@ display(
 
 <div class="card needs-data">
 <h2>Ranking history</h2>
-<h3>Weekly overall and weight-class rank (log scale)</h3>
+<h3>Weekly overall rank (log scale)</h3>
 
 ```js
-const rankSeries = ranks.flatMap((d) => [
-  {day: d.day, season: d.season, series: "Overall", rank: d.rank, of: d.n},
-  ...(d.w_rank ? [{day: d.day, season: d.season, series: "Weight class", rank: d.w_rank, of: d.w_n, w_key: d.w_key}] : [])
-]);
+const maxRank = Math.max(10, d3.max(ranks, (d) => d.rank) ?? 10);
 display(
   ranks.length
     ? resize((width) => Plot.plot({
         width,
         height: 260,
         x: axis.scale,
-        y: {type: "log", reverse: true, label: "Rank", grid: true, domain: [1, Math.max(10, d3.max(rankSeries, (d) => d.rank))], tickFormat: (d) => `#${fmtInt(d)}`, ticks: [1, 3, 10, 25, 100, 250, 1000, 2500, 10000].filter((t) => t <= Math.max(10, d3.max(rankSeries, (d) => d.rank)))},
-        color: {domain: ["Overall", "Weight class"], range: ["var(--accent-line)", "var(--brand-gold)"], legend: true},
+        y: {type: "log", reverse: true, label: "Rank", grid: true, domain: [1, maxRank], tickFormat: (d) => `#${fmtInt(d)}`, ticks: [1, 3, 10, 25, 100, 250, 1000, 2500, 10000].filter((t) => t <= maxRank)},
         marks: [
           axis.separators,
-          Plot.lineY(rankSeries, {x: xpos, y: "rank", z: (d) => `${d.series}|${d.season}`, stroke: "series", strokeWidth: 2, curve: "step-after"}),
-          Plot.tip(rankSeries, Plot.pointer({x: xpos, y: "rank", stroke: "series", title: (d) => `${d.series}${d.w_key ? ` (${d.w_key})` : ""}\n#${d.rank} of ${fmtInt(d.of)}\nweek of ${fmtDate(d.day)}`}))
+          Plot.lineY(ranks, {x: xpos, y: "rank", z: "season", stroke: "var(--accent-line)", strokeWidth: 2, curve: "step-after"}),
+          Plot.tip(ranks, Plot.pointer({x: xpos, y: "rank", title: (d) => `#${fmtInt(d.rank)} of ${fmtInt(d.n)}\nweek of ${fmtDate(d.day)}`}))
         ]
       }))
     : emptyState("Not ranked yet", "Wrestlers are ranked once they have 3 matches in a season.")
@@ -264,7 +271,7 @@ const seasonRows = d3.groups(matches, (d) => d.season).map(([season, v]) => {
 });
 display(
   Inputs.table(seasonRows, {
-    columns: ["season", "team", "weight", "wins", "end", "rank", "w_rank"],
+    columns: ["season", "wins", "end", "rank", "team", "weight", "w_rank"],
     header: {season: "Season", team: "Team", weight: "Wt", wins: "W–L", end: "Final Elo", rank: "Rank", w_rank: "Weight rank"},
     format: {
       season: shortSeason,
@@ -273,6 +280,7 @@ display(
       rank: (v) => `#${fmtInt(v)}`
     },
     align: {wins: "right", rank: "right"},
+    layout: "auto",
     select: false,
     sort: "season",
     reverse: true
@@ -292,17 +300,18 @@ const tab = view(Inputs.radio(["Matches", "Opponents", "Upsets", "Teams"], {valu
 
 ```js
 const signed = (v) => html`<span class="delta ${v > 0 ? "up" : v < 0 ? "down" : "flat"}">${fmtSigned(v)}</span>`;
-const oppLink = (v) => nameLink(gb, v);
+const oppLink = (v) => opponentCell(gb, selected, v);
+const resultCell = (v, i, data) => html`<span class="result-cell">${resultPill(v)}<span>${resultLabel(data[i])}</span></span>`;
 let table = null;
 if (!matches.length) {
   table = null;
 } else if (tab === "Matches") {
   table = Inputs.table([...matches].reverse(), {
-    columns: ["date", "tournament", "round", "weight", "opp", "opp_team", "opp_elo", "win", "dec", "change", "post"],
-    header: {date: "Date", tournament: "Tournament", round: "Round", weight: "Weight", opp: "Opponent", opp_team: "Opp. team", opp_elo: "Opp. Elo", win: "", dec: "Result", change: "Δ Elo", post: "Elo"},
-    format: {date: (v) => fmtDate(v), opp: oppLink, opp_elo: fmtInt, win: resultPill, dec: (v, i, data) => resultLabel(data[i]), change: signed, post: fmtInt},
-    width: {date: 100, win: 30, opp_elo: 70, change: 60, post: 60},
-    align: {win: "center", opp_elo: "right", change: "right", post: "right"},
+    columns: ["date", "opp", "win", "change", "post", "opp_elo", "tournament"],
+    header: {date: "Date", opp: "Opponent", win: "Result", change: "Δ Elo", post: "Elo", opp_elo: "Opp. Elo", tournament: "Tournament"},
+    format: {date: fmtShortDate, opp: oppLink, win: resultCell, change: signed, post: fmtInt, opp_elo: fmtInt},
+    align: {change: "right", post: "right", opp_elo: "right"},
+    layout: "auto",
     select: false,
     rows: 20.5
   });
@@ -318,16 +327,17 @@ if (!matches.length) {
     net: d3.sum(v, (d) => d.change)
   })).sort((a, b) => b.n - a.n || b.opp_elo - a.opp_elo);
   table = Inputs.table(opps, {
-    columns: ["opp", "team", "n", "wins", "opp_elo", "net", "last"],
-    header: {opp: "Opponent", team: "Team", n: "Met", wins: "W–L", opp_elo: "Avg. opp. Elo", net: "Net Δ Elo", last: "Last met"},
+    columns: ["opp", "wins", "last", "opp_elo", "net", "team"],
+    header: {opp: "Opponent", wins: "W–L", last: "Last", opp_elo: "Opp. Elo", net: "Net Δ", team: "Team"},
     format: {
-      opp: (v) => html`${oppLink(v)} <a class="muted small" title="Head-to-head" href=${pageHref("compare", gb, {a: selected, b: v})}>⇄</a>`,
+      opp: oppLink,
       wins: (v, i, data) => record(v, data[i].losses),
+      last: fmtShortDate,
       opp_elo: fmtInt,
-      net: signed,
-      last: (v) => fmtDate(v)
+      net: signed
     },
-    align: {n: "right", wins: "right"},
+    align: {wins: "right", opp_elo: "right", net: "right"},
+    layout: "auto",
     select: false,
     rows: 20.5
   });
@@ -338,9 +348,11 @@ if (!matches.length) {
     .sort((a, b) => b.gap - a.gap);
   table = ups.length
     ? Inputs.table(ups, {
-        columns: ["kind", "gap", "date", "opp", "opp_team", "opp_elo", "pre", "dec", "change"],
-        header: {kind: "Type", gap: "Elo gap", date: "Date", opp: "Opponent", opp_team: "Opp. team", opp_elo: "Opp. Elo", pre: "Own Elo", dec: "Result", change: "Δ Elo"},
-        format: {kind: (v) => badge(v, v === "Upset win" ? "gold" : ""), gap: fmtInt, date: (v) => fmtDate(v), opp: oppLink, opp_elo: fmtInt, pre: fmtInt, dec: (v, i, data) => resultLabel(data[i]), change: signed},
+        columns: ["date", "opp", "win", "gap", "opp_elo", "change"],
+        header: {date: "Date", opp: "Opponent", win: "Result", gap: "Elo gap", opp_elo: "Opp. Elo", change: "Δ Elo"},
+        format: {date: fmtShortDate, opp: oppLink, win: resultCell, gap: fmtInt, opp_elo: fmtInt, change: signed},
+        align: {gap: "right", opp_elo: "right", change: "right"},
+        layout: "auto",
         select: false,
         rows: 20.5
       })
@@ -356,9 +368,11 @@ if (!matches.length) {
     net: d3.sum(v, (d) => d.change)
   }));
   table = Inputs.table(teams, {
-    columns: ["team", "seasons", "n", "wins", "falls", "net"],
-    header: {team: "Team", seasons: "Seasons", n: "Matches", wins: "W–L", falls: "Falls", net: "Net Δ Elo"},
+    columns: ["team", "wins", "falls", "net", "seasons"],
+    header: {team: "Team", wins: "W–L", falls: "Falls", net: "Net Δ", seasons: "Seasons"},
     format: {wins: (v, i, data) => record(v, data[i].losses), net: signed},
+    align: {wins: "right", falls: "right", net: "right"},
+    layout: "auto",
     select: false
   });
 }
@@ -393,7 +407,7 @@ if (matches.length) {
     XLSX.utils.book_append_sheet(wb, ws, "Matches");
     XLSX.writeFile(wb, `${selected.replace(/[^a-zA-Z0-9]/g, "_")}_matches_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
-  display(html`<div class="toolbar">${download}<a class="btn" href=${pageHref("compare", gb, {a: selected})}>⇄ Compare with another wrestler</a><a class="btn" href=${pageHref("rankings", gb)}>🏅 ${gbInfo.label} rankings</a></div>`);
+  display(html`<div class="toolbar">${download}<a class="btn" href=${pageHref("compare", gb, {a: selected})}>⇄ Compare with another wrestler</a><a class="btn" href=${pageHref("rankings", gb)}>🏅 ${gbInfo.label} rankings</a><a class="btn" href=${pageHref("insights", gb)}>🔍 Schedule &amp; data insights</a></div>`);
 }
 ```
 

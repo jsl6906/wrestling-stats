@@ -129,7 +129,7 @@ for (const el of document.querySelectorAll(".needs-data")) el.hidden = !(Boolean
 if (!both) {
   display(emptyState(
     A && B ? "Pick two different wrestlers" : "Pick two wrestlers to compare",
-    "Use the search boxes above. Tip: open the Opponents tab on any wrestler profile and click ⇄ to compare directly."
+    "Use the search boxes above. Tip: click H2H next to any opponent on a wrestler profile to compare directly."
   ));
 }
 ```

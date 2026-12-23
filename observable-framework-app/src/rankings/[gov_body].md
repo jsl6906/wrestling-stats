@@ -70,18 +70,20 @@ const eloBar = (v) => html`<div class="elo-bar"><span>${fmtInt(v)}</span><span><
 const signed = (v) => html`<span class="delta ${v > 0 ? "up" : v < 0 ? "down" : "flat"}">${fmtSigned(v)}</span>`;
 display(
   Inputs.table(overallSearch, {
-    columns: ["rank", "move", "name", "team", "w_key", "wins", "end_elo", "elo_change30"],
-    header: {rank: "#", move: "30d", name: "Wrestler", team: "Team", w_key: "Weight", wins: "Record", end_elo: "Elo", elo_change30: "Elo 30d"},
+    columns: ["rank", "move", "name", "team", "w_key", "wins", "end_elo", "elo_change30", "opp_avg_elo"],
+    header: {rank: "#", move: "30d", name: "Wrestler", team: "Team", w_key: "Weight", wins: "Record", end_elo: "Elo", elo_change30: "Elo 30d", opp_avg_elo: "Opp. Elo"},
     format: {
       move: (v) => (v === "new" ? badge("new") : delta(v)),
       name: (v) => nameLink(gb, v),
       w_key: (v) => v ?? "–",
       wins: (v, i, data) => record(data[i].wins, data[i].losses),
       end_elo: eloBar,
-      elo_change30: signed
+      elo_change30: signed,
+      opp_avg_elo: fmtInt
     },
-    width: {rank: 44, move: 56, w_key: 80, wins: 70, end_elo: 200, elo_change30: 70},
-    align: {rank: "right", move: "center", wins: "right", elo_change30: "right"},
+    width: {rank: 44, move: 56, w_key: 80, wins: 70, end_elo: 200, elo_change30: 70, opp_avg_elo: 70},
+    align: {rank: "right", move: "center", wins: "right", elo_change30: "right", opp_avg_elo: "right"},
+    layout: "auto",
     select: false,
     rows: 20.5
   })

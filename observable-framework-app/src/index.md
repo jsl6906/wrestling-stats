@@ -50,17 +50,19 @@ display(html`<div class="grid grid-cols-2">${bodies.map((g) => html`<div class="
     <a class="btn" href=${`./individual_stats/${g.suffix}`}>Profiles</a>
     <a class="btn" href=${`./leaderboards/${g.suffix}`}>Leaderboards</a>
     <a class="btn" href=${`./compare/${g.suffix}`}>Head-to-head</a>
+    <a class="btn" href=${`./insights/${g.suffix}`}>Insights</a>
   </div>
 </div>`)}</div>`);
 ```
 
 <div class="section-title"><h2>What's inside</h2></div>
 
-<div class="grid grid-cols-4 features">
+<div class="grid grid-cols-3 features">
   <div class="card"><h2>🏆 Rankings</h2><p>Season Elo power rankings overall, by weight class and by team, with 30-day movers.</p></div>
   <div class="card"><h2>👤 Profiles</h2><p>Every wrestler's rating and rank over time, season splits, placements and full match history.</p></div>
   <div class="card"><h2>📊 Leaderboards</h2><p>Season and career leaders in wins, win %, pins, peak Elo and biggest upsets.</p></div>
   <div class="card"><h2>⚔️ Head-to-head</h2><p>Compare two wrestlers: win probability, direct meetings and common opponents.</p></div>
+  <div class="card"><h2>🔍 Schedule &amp; Data Insights</h2><p>Strength of schedule vs. rating, double-bracketing, lower-tier mismatches and possible name collisions.</p></div>
 </div>
 
 <details class="method">
